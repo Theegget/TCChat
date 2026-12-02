@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Check,
+  Clock,
   LockKeyhole,
   LogOut,
   MessageCircle,
@@ -120,6 +121,14 @@ function App() {
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [scheduledFor, setScheduledFor] = useState("");
+  const [scheduledMessages, setScheduledMessages] = useState([]);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [cancelingSchedule, setCancelingSchedule] = useState("");
+  const [scheduledPreview, setScheduledPreview] = useState(null);
+  const visibleConversation = useRef(null);
+  visibleConversation.current = activeId;
+  const scheduleRequest = useRef(null);
   const [error, setError] = useState("");
   const [modal, setModal] = useState(false);
   const [search, setSearch] = useState("");
@@ -458,12 +467,75 @@ function App() {
 
   const activePeople = useMemo(() => activeConversation?.participants || [], [activeConversation]);
 
+  useEffect(() => {
+    setScheduleOpen(false);
+    setScheduledMessages([]);
+    setScheduledFor("");
+    setScheduledPreview(null);
+    scheduleRequest.current = null;
+  }, [activeId, token]);
+
+  useEffect(() => {
+    if (!activeId || !scheduleOpen) return;
+    let closed = false;
+    const load = async () => {
+      try {
+        const data = await api(`/api/conversations/${activeId}/scheduled-messages`);
+        if (!closed) setScheduledMessages(data.scheduled_messages || []);
+      } catch (problem) {
+        if (!closed) setError(problem.message);
+      }
+    };
+    load();
+    const timer = window.setInterval(load, 30_000);
+    return () => {
+      closed = true;
+      window.clearInterval(timer);
+    };
+  }, [activeId, scheduleOpen, api]);
+
+  async function cancelSchedule(messageId) {
+    setCancelingSchedule(messageId);
+    try {
+      await api(`/api/conversations/${activeId}/scheduled-messages/${messageId}`, { method: "DELETE" });
+      if (visibleConversation.current !== activeId) return;
+      setScheduledPreview(preview => preview?.id === messageId ? null : preview);
+      setScheduledMessages(items => items.map(item => item.id === messageId ? { ...item, status: "canceled" } : item));
+    } catch (problem) {
+      setError(problem.message);
+    } finally {
+      setCancelingSchedule("");
+    }
+  }
+
+  async function previewSchedule(item) {
+    if (scheduledPreview?.id === item.id) {
+      setScheduledPreview(null);
+      return;
+    }
+    try {
+      const text = await decryptMessage(item.encrypted_payload, activeId, user.id, privateKey);
+      if (visibleConversation.current === activeId) setScheduledPreview({ id: item.id, text });
+    } catch (problem) {
+      setError(problem.message);
+    }
+  }
+
   async function sendMessage(event) {
     event.preventDefault();
     const body = draft.trim();
     if (!body || !activeId || sending) return;
+    const scheduledTime = scheduledFor ? new Date(scheduledFor) : null;
+    if (scheduledTime && (!Number.isFinite(scheduledTime.getTime()) || scheduledTime.getTime() <= Date.now())) {
+      setError("Choose a future delivery time.");
+      return;
+    }
+    const scheduledAt = scheduledTime?.toISOString();
+    if (scheduledAt && (!scheduleRequest.current || scheduleRequest.current.text !== body || scheduleRequest.current.time !== scheduledAt)) {
+      scheduleRequest.current = { id: crypto.randomUUID().replaceAll("-", ""), text: body, time: scheduledAt };
+    }
+    const requestId = scheduleRequest.current?.id;
     setSending(true);
-    setDraft("");
     try {
       const participantIds = activePeople.map(person => String(person.id));
       const keyData = await api(`/api/keys?user_ids=${encodeURIComponent(participantIds.join(","))}`);
@@ -471,14 +543,34 @@ function App() {
         throw new Error("Every participant must finish encryption setup before messages can be sent.");
       }
       const encryptedPayload = await encryptMessage(body, activeId, keyData.keys);
-      await api(`/api/conversations/${activeId}/messages`, {
-        method: "POST",
-        body: JSON.stringify({ encrypted_payload: encryptedPayload })
-      });
-      await Promise.all([loadMessages(activeId, true), loadConversations(true)]);
+      if (scheduledAt) {
+        const { scheduled_message: scheduled } = await api(`/api/conversations/${activeId}/scheduled-messages`, {
+          method: "POST",
+          body: JSON.stringify({
+            encrypted_payload: encryptedPayload,
+            scheduled_at: scheduledAt,
+            request_id: requestId,
+            recipient_public_keys: Object.fromEntries(keyData.keys.map(key => [key.id, key.public_key]))
+          })
+        });
+        if (visibleConversation.current !== activeId) return;
+        setScheduledMessages(items => [
+          { ...scheduled, encrypted_payload: scheduled.status === "pending" ? encryptedPayload : null },
+          ...items.filter(item => item.id !== scheduled.id)
+        ]);
+        setScheduledFor("");
+        setScheduleOpen(true);
+        scheduleRequest.current = null;
+      } else {
+        await api(`/api/conversations/${activeId}/messages`, {
+          method: "POST",
+          body: JSON.stringify({ encrypted_payload: encryptedPayload })
+        });
+        await Promise.all([loadMessages(activeId, true), loadConversations(true)]);
+      }
+      if (visibleConversation.current === activeId) setDraft(value => value.trim() === body ? "" : value);
     } catch (problem) {
-      setDraft(body);
-      setError(problem.message);
+      if (visibleConversation.current === activeId) setError(problem.message);
     } finally {
       setSending(false);
     }
@@ -746,10 +838,33 @@ function App() {
             </div>
 
             <form className="composer" onSubmit={sendMessage}>
+              {scheduleOpen && (
+                <section className="scheduled-messages" aria-label="Scheduled messages">
+                  <label>Send at <input type="datetime-local" value={scheduledFor} onChange={event => setScheduledFor(event.target.value)} disabled={sending} /></label>
+                  {scheduledFor && <button type="button" onClick={() => setScheduledFor("")} disabled={sending}>Send now instead</button>}
+                  {scheduledMessages.length ? (
+                    <ul>
+                      {scheduledMessages.map(item => (
+                        <li key={item.id}>
+                          <time dateTime={item.scheduled_at}>{new Date(item.scheduled_at).toLocaleString()}</time>
+                          <span>{item.status === "failed" ? "Delivery failed" : item.status}</span>
+                          {item.status === "pending" && (
+                            <>
+                              {privateKey && item.encrypted_payload && <button type="button" onClick={() => previewSchedule(item)}>{scheduledPreview?.id === item.id ? "Hide message" : "Preview message"}</button>}
+                              <button type="button" disabled={Boolean(cancelingSchedule)} onClick={() => cancelSchedule(item.id)}>Cancel</button>
+                              {privateKey && scheduledPreview?.id === item.id && <p className="scheduled-preview">{scheduledPreview.text}</p>}
+                            </>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p>No scheduled messages.</p>}
+                </section>
+              )}
               <div className="composer-inner">
                 <input value={draft} onChange={event => setDraft(event.target.value)} placeholder={`Message ${conversationName(activeConversation)}`} maxLength={4000} aria-label="Message" />
-                <span className="composer-hint">Enter to send</span>
-                <button className="send-button" type="submit" disabled={!draft.trim() || sending} aria-label="Send message">{sending ? <Check size={18} /> : <Send size={18} />}</button>
+                <button className="schedule-button" type="button" aria-label="Manage scheduled messages" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen(open => !open)}><Clock size={18} /></button>
+                <button className="send-button" type="submit" disabled={!draft.trim() || sending || (scheduledFor && !scheduleOpen)} aria-label={scheduledFor ? "Schedule message" : "Send message"}>{sending ? <Check size={18} /> : scheduledFor ? <Clock size={18} /> : <Send size={18} />}</button>
               </div>
             </form>
           </>

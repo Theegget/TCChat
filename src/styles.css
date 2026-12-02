@@ -257,3 +257,47 @@ body {
 .remote-audio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 
 .presence-avatar{border:2px solid #777!important;box-shadow:0 0 0 2px #090909}.presence-avatar.is-online{border-color:#22c55e!important;box-shadow:0 0 0 2px #22c55e33}.presence-avatar.is-offline{border-color:#777!important;box-shadow:0 0 0 2px #7773}
+
+.scheduled-messages {
+  margin: 0 auto .75rem;
+  padding: .75rem;
+  max-height: 13rem;
+  overflow-y: auto;
+}
+
+.scheduled-messages input,
+.scheduled-messages button,
+.schedule-button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: .375rem;
+  padding: .25rem .4rem;
+}
+
+.scheduled-messages ul {
+  padding: 0;
+  list-style: none;
+}
+
+.scheduled-messages li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: .35rem;
+}
+
+.schedule-button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 0;
+}
+
+.scheduled-preview {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

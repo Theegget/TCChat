@@ -25,3 +25,6 @@ class_name = "UserRealtime"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = [ "UserRealtime" ]
+
+[triggers]
+crons = ["* * * * *"]

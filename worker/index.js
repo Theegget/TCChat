@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { deliverScheduledMessages, handleScheduledMessages } from "./scheduled.js";
 
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
   status,
@@ -288,6 +289,11 @@ async function api(request, env, url) {
     return json({ conversation_id: conversationId, existing: false }, 201);
   }
 
+  const scheduledMatch = path.match(/^\/api\/conversations\/([a-f0-9-]+)\/scheduled-messages(?:\/([a-f0-9]{32}))?$/i);
+  if (scheduledMatch) {
+    return handleScheduledMessages(request, env, user, scheduledMatch, { json, fail, id, now, requireParticipant });
+  }
+
   const messageMatch = path.match(/^\/api\/conversations\/([a-f0-9-]+)\/messages$/i);
   if (messageMatch && method === "GET") {
     const conversationId = messageMatch[1];
@@ -498,6 +504,10 @@ async function syncMembership(request, env) {
 }
 
 export default {
+  async scheduled(controller, env) {
+    await deliverScheduledMessages(env, publishRealtimeToUsers);
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/internal/")) {
