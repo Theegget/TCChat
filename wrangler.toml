@@ -16,7 +16,7 @@ migrations_dir = "migrations"
 
 [vars]
 APP_ENV = "production"
-TC_ACCOUNTS_ORIGIN = "https://accounts.theegget.com"
+TC_ACCOUNTS_ORIGIN = "https://accounts.theegget.net"
 
 [[durable_objects.bindings]]
 name = "REALTIME"
