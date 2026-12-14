@@ -22,7 +22,7 @@ import {
   X
 } from "lucide-react";
 
-const ACCOUNTS = "https://accounts.theegget.com";
+const ACCOUNTS = "https://accounts.theegget.net";
 const CLIENT_ID = import.meta.env.VITE_TC_OAUTH_CLIENT_ID || "";
 const CALLBACK = `${window.location.origin}/auth/callback`;
 const TOKEN_KEY = "tcchat_access_token";
