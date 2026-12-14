@@ -23,7 +23,7 @@ async function authenticate(request, env) {
 
   let response;
   try {
-    response = await fetch(new URL("/oauth/userinfo", env.TC_ACCOUNTS_ORIGIN || "https://accounts.theegget.com"), {
+    response = await fetch(new URL("/oauth/userinfo", env.TC_ACCOUNTS_ORIGIN || "https://accounts.theegget.net"), {
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       cf: { cacheTtl: 0 }
     });
